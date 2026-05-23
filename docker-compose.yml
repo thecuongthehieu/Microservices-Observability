@@ -1,0 +1,112 @@
+services:
+
+  # ── Go services ──────────────────────────────────────────────────────────────
+
+  gateway:
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      GATEWAY_PORT: "8080"
+      SERVICE_A_URL: "http://service-a:8081"
+      OTEL_COLLECTOR_ENDPOINT: "otel-collector:4317"
+      DEPLOYMENT_ENV: "local"
+    depends_on:
+      - otel-collector
+
+  service-a:
+    build:
+      context: .
+      dockerfile: services/service-a/Dockerfile
+    environment:
+      SERVICE_A_PORT: "8081"
+      SERVICE_B_URL: "http://service-b:8082"
+      OTEL_COLLECTOR_ENDPOINT: "otel-collector:4317"
+      DEPLOYMENT_ENV: "local"
+    depends_on:
+      - otel-collector
+
+  service-b:
+    build:
+      context: .
+      dockerfile: services/service-b/Dockerfile
+    environment:
+      SERVICE_B_PORT: "8082"
+      SERVICE_C_URL: "http://service-c:8083"
+      OTEL_COLLECTOR_ENDPOINT: "otel-collector:4317"
+      DEPLOYMENT_ENV: "local"
+    depends_on:
+      - otel-collector
+
+  service-c:
+    build:
+      context: .
+      dockerfile: services/service-c/Dockerfile
+    environment:
+      SERVICE_C_PORT: "8083"
+      OTEL_COLLECTOR_ENDPOINT: "otel-collector:4317"
+      DEPLOYMENT_ENV: "local"
+    depends_on:
+      - otel-collector
+
+  # ── Observability stack ───────────────────────────────────────────────────────
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    volumes:
+      - ./infra/otel-collector/config.yaml:/etc/otel-collector/config.yaml
+    command: ["--config=/etc/otel-collector/config.yaml"]
+    depends_on:
+      - tempo
+      - loki
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--enable-feature=exemplar-storage"
+      - "--web.enable-remote-write-receiver"
+    ports:
+      - "9090:9090"
+
+  tempo:
+    image: grafana/tempo:latest
+    user: "0"
+    volumes:
+      - ./infra/tempo/config.yaml:/etc/tempo/config.yaml
+      - tempo-data:/data/tempo
+    command: ["-config.file=/etc/tempo/config.yaml"]
+    depends_on:
+      - prometheus
+
+  loki:
+    image: grafana/loki:latest
+    user: "0"
+    volumes:
+      - ./infra/loki/config.yaml:/etc/loki/config.yaml
+      - loki-data:/data/loki
+    command: ["-config.file=/etc/loki/config.yaml"]
+
+  grafana:
+    image: grafana/grafana:latest
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+
+volumes:
+  tempo-data:
+  loki-data:

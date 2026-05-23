@@ -1,0 +1,49 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      # Metrics → Traces: click an exemplar spike → jump to Tempo trace
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          datasourceUid: tempo
+
+  - name: Tempo
+    type: tempo
+    uid: tempo
+    url: http://tempo:3200
+    jsonData:
+      # Traces → Logs: click a span → query Loki for logs with matching trace_id
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: "-1m"
+        spanEndTimeShift: "1m"
+        filterByTraceID: true
+        filterBySpanID: false
+        customQuery: true
+        query: '{service_name="${__span.tags["service.name"]}"} | traceID="${__trace.traceId}"'
+      # Service graph built from Tempo metrics_generator → Prometheus
+      serviceMap:
+        datasourceUid: prometheus
+      nodeGraph:
+        enabled: true
+      # Enable log search from trace view
+      lokiSearch:
+        datasourceUid: loki
+
+  - name: Loki
+    type: loki
+    uid: loki
+    url: http://loki:3100
+    jsonData:
+      # Logs → Traces: extract trace_id from structured metadata → link to Tempo
+      derivedFields:
+        - name: TraceID
+          matcherRegex: '"traceID":"(\w+)"'
+          url: "${__value.raw}"
+          datasourceUid: tempo
+          urlDisplayLabel: View Trace in Tempo
